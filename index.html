@@ -543,6 +543,9 @@
         <button class="cam-side right" id="btn-cam-upload" type="button">Upload instead</button>
       </div>
       <p class="cam-label" id="cam-label">Tap the round button to take the photo.</p>
+      <div class="actions" id="flip-row" hidden>
+          <button class="btn btn-ghost" id="btn-flip-camera" type="button">Switch camera</button>
+      </div>
 
       <div class="actions" id="cam-fallback-actions" hidden>
         <button class="btn btn-primary" id="btn-native-camera" type="button">Use phone camera app</button>
@@ -668,7 +671,8 @@
   var stepItems = document.querySelectorAll("#steps li");
 
   var video = document.getElementById("cam-video");
-  var stream = null;
+  var stream = null; 
+  var facingMode = "environment";
   var photoUrl = null;      // object URL or data URL, in memory only
   var photoIsObjectUrl = false;
   var photoImage = null;    // HTMLImageElement of current photo
@@ -688,6 +692,7 @@
       screens[k].hidden = k !== name;
     });
     if (step) setStep(step);
+
     var heading = screens[name].querySelector("h2");
     if (heading) {
       heading.setAttribute("tabindex", "-1");
@@ -719,6 +724,7 @@
     document.getElementById("cam-wrap").hidden = true;
     document.getElementById("cam-controls").hidden = true;
     document.getElementById("cam-label").hidden = true;
+    document.getElementById("flip-row").hidden = true;
     document.getElementById("camera-error").hidden = false;
     if (message) document.getElementById("camera-error-text").textContent = message;
     document.getElementById("cam-fallback-actions").hidden = false;
@@ -738,7 +744,7 @@
     }
     navigator.mediaDevices.getUserMedia({
       video: {
-        facingMode: { ideal: "environment" },
+        facingMode: { ideal: facingMode },
         width: { ideal: 1920 },
         height: { ideal: 1920 }
       },
@@ -746,6 +752,8 @@
     }).then(function (s) {
       stream = s;
       video.srcObject = s;
+      video.style.transform = facingMode === "user" ? "scaleX(-1)" : "";
+      updateFlipButton();
       return video.play();
     }).catch(function (err) {
       var msg = "Your browser could not open the camera here. You can use your phone\u2019s camera app instead, or upload an existing photo.";
@@ -758,6 +766,46 @@
     });
   }
 
+  function updateFlipButton() {
+      var row = document.getElementById("flip-row");
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) { row.hidden = false; return; }
+      navigator.mediaDevices.enumerateDevices().then(function (devices) {
+            var count = devices.filter(function (d) { return d.kind === "videoinput"; }).length;
+            row.hidden = count < 2;
+      }).catch(function () { row.hidden = false; });
+  }
+  
+  function flipCamera() {
+      if (!stream) return;
+      var next = facingMode === "environment" ? "user" : "environment";
+      var previous = facingMode;
+      facingMode = next;
+      stopCamera();
+      navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: next }, width: { ideal: 1920 }, height: { ideal: 1920 } },
+            audio: false
+      }).then(function (s) {
+            stream = s;
+            video.srcObject = s;
+            video.style.transform = next === "user" ? "scaleX(-1)" : "";
+            document.getElementById("cam-label").textContent = "Tap the round button to take the photo.";
+            return video.play();
+      }).catch(function () {
+            facingMode = previous;
+            navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: { ideal: previous }, width: { ideal: 1920 }, height: { ideal: 1920 } },
+                    audio: false
+            }).then(function (s) {
+                    stream = s;
+                    video.srcObject = s;
+                    video.style.transform = previous === "user" ? "scaleX(-1)" : "";
+                    document.getElementById("cam-label").textContent = "Could not switch cameras on this device.";
+                    return video.play();
+            }).catch(function () {
+                    cameraFailed("Your browser could not open the camera here. You can use your phone’s camera app instead, or upload an existing photo.");
+            });
+      });
+  }
   function capturePhoto() {
     if (!stream || !video.videoWidth) return;
     var canvas = document.getElementById("work-canvas");
@@ -1041,6 +1089,7 @@
   document.getElementById("btn-camera").addEventListener("click", openCamera);
   document.getElementById("btn-upload").addEventListener("click", function () { uploadInput.click(); });
   document.getElementById("btn-shutter").addEventListener("click", capturePhoto);
+  document.getElementById("btn-flip-camera").addEventListener("click", flipCamera);
   document.getElementById("btn-cam-cancel").addEventListener("click", function () {
     stopCamera(); show("start", 1);
   });
